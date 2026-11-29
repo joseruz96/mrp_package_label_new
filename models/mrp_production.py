@@ -64,13 +64,37 @@ class MrpProduction(models.Model):
                     ('name', 'in', codes),
                 ])
 
+        # Compatibilidad con registro MRP de Guivar.
+        if 'mrp_packages_register_ids' in self._fields:
+            for register in self.mrp_packages_register_ids:
+
+                code = (register.name or '').strip()
+
+                if not code:
+                    continue
+
+                matches = self.env['stock.quant.package'].search([
+                    ('name', '=', code),
+                ], limit=2)
+
+                if len(matches) != 1:
+                    raise ValidationError(_(
+                        'No se pudo identificar un paquete unico: %s'
+                    ) % code)
+
+                packages |= matches
+
         return packages.sorted('id')
 
     def _new_label_data_from_legacy_action(self):
         """Reutiliza los datos del botón histórico ``Imprimir Etiqueta``."""
         self.ensure_one()
 
-        legacy_method = getattr(self, 'button_generate_label', None)
+        legacy_method = getattr(
+            self.with_context(discard_logo_check=True),
+            'button_generate_label',
+            None,
+        )
         if not callable(legacy_method):
             return False
 
@@ -189,7 +213,11 @@ class MrpProduction(models.Model):
         report = self.env.ref(
             'mrp_package_label_new.action_report_mrp_package_tag_new'
         )
-        action = report.report_action(self, data=label_data)
+        action = report.report_action(
+            self,
+            data=label_data,
+            config=False,
+        )
 
         # Este contexto será utilizado por print_report_name cuando el
         # controlador de reportes genere el nombre final del PDF.
